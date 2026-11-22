@@ -138,3 +138,54 @@ Your code *is* the documentation, so the docs can't drift out of date.
 
 - FastAPI returns 200 by default.
 - Business-rule failures (e.g. insufficient funds) are **4xx**, never 500.
+
+---
+
+## Lesson 3: Your first automated test (pytest)
+
+### Why tests
+- Checking Swagger by hand is slow, gets forgotten, and doesn't scale.
+- Money rules ("balance never negative", "a transfer never applies twice") must be *proven*, every time.
+
+### Our test — `tests/test_health.py`
+```python
+from fastapi.testclient import TestClient
+from app.main import app
+
+client = TestClient(app)
+
+
+def test_health_check_ok():
+    response = client.get("/health")             # Act
+    assert response.status_code == 200           # Assert
+    assert response.json() == {"status": "ok"}   # Assert
+```
+- `TestClient(app)` — a fake HTTP client that calls the app in memory (no Uvicorn needed).
+- `response.status_code` → the number; `response.json()` → the body as a dict.
+- `assert` → "this must be true", otherwise the test fails.
+- `==` compares; `=` assigns.
+- Shape: **Arrange → Act → Assert**.
+
+### pytest rules
+- Files: `test_*.py`. Functions: `test_*`. Anything else is **silently skipped**.
+- `tests/__init__.py` — two underscores each side ("dunder"). `_init_.py` does nothing.
+- Paths start with `/`: `client.get("/health")`.
+- Run: `pytest -v` (verbose: lists each test).
+
+### Reading a failure
+```
+>       assert response.json() == {"status": "okay"}
+E       AssertionError: assert {'status': 'ok'} == {'status': 'okay'}
+tests\test_health.py:10: AssertionError
+```
+- `>` = the line that failed. `E` = the error with real values (left = actual, right = expected).
+- `file:line` tells you where.
+
+### When a test fails: which side is wrong?
+Decide whether the **code** or the **test** has the correct behaviour *before* changing either.
+Never edit a test just to make it pass.
+
+### Always see a test fail once
+A test that has never failed hasn't proven it can catch anything (a typo in the name, an always-true assert).
+Seeing it fail proves it runs, checks the right thing, and reports clearly.
+**TDD** = write the test first → watch it fail (red) → write the code → watch it pass (green).
