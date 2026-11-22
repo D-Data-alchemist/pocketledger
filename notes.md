@@ -189,3 +189,128 @@ Never edit a test just to make it pass.
 A test that has never failed hasn't proven it can catch anything (a typo in the name, an always-true assert).
 Seeing it fail proves it runs, checks the right thing, and reports clearly.
 **TDD** = write the test first → watch it fail (red) → write the code → watch it pass (green).
+
+---
+
+## Lesson 4: Configuration with pydantic-settings
+
+### Why config lives outside the code
+1. **Security** — secrets in code are visible to anyone with the repo, *including Git history*.
+2. **Portability** — laptop, tests and production use different databases.
+   Rule: **the same code everywhere, configuration from outside.**
+
+### Environment variables & `.env`
+- An **environment variable** is a named value the OS gives a program (`DATABASE_URL=...`).
+- Servers set them in a dashboard; locally we list them in `.env`.
+- `.env` format: `KEY=value` — no spaces, one per line.
+
+### `app/core/config.py`
+```python
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    app_name: str = "PocketLedger"   # optional: has a default
+    database_url: str                # REQUIRED: no default
+
+    model_config = SettingsConfigDict(env_file=".env")
+
+
+settings = Settings()                # created once; the rest of the app imports it
+```
+- `class Settings(BaseSettings)` → **inherits** loading + validation.
+- `name: type` → a type annotation. `= value` → a default, which makes the field optional.
+- Field names match env vars case-insensitively (`database_url` ← `DATABASE_URL`).
+- Missing or invalid required setting → `ValidationError` **at startup**. That's what we want.
+
+### Lessons from mistakes
+- `database_url: str = None` made a required field optional, and the type was wrong too.
+- `.env` containing `DATABASE_URL = None` gave the *string* `'None'`, and the app started anyway.
+  **A wrong value that looks valid is worse than a crash.**
+- `python -c "a; b"` → separate statements with `;` on one line.
+
+### `.env` vs `.env.example`
+| File | Contents | In Git? |
+|---|---|---|
+| `.env` | Real values | ❌ ignored |
+| `.env.example` | Same names, fake values | ✅ committed — a template for teammates |
+
+When you add a setting, add it to **both**.
+
+### `.gitignore`: wildcards and exceptions
+```gitignore
+.env*            # .env, .env.local, .env.bak, ...
+!.env.example    # ...except this one
+```
+- `!` = "don't ignore this".
+- Rules are read top to bottom; **the last matching rule wins** → general rule first, exception after.
+- `env.bak` (no leading dot) does NOT match `.env*`. No pattern catches everything, so always review `git status`.
+- Debug: `git check-ignore -v <file>` shows which rule matched.
+
+---
+
+## Lesson 5: PostgreSQL in Docker (in progress — continue here)
+
+### What PostgreSQL is
+A **database server**: a program that runs all the time and stores data safely in tables.
+Why not Python variables or text files? Variables vanish on restart; files corrupt under concurrent writes.
+PostgreSQL gives us:
+- **Transactions** — "debit A *and* credit B" both happen or neither does. Money is never half-moved.
+- **Concurrency control** — two simultaneous withdrawals can't spend the same money.
+- **Constraints** — rules the database enforces itself (balance ≥ 0, unique email), even if code is buggy.
+
+### Reading `DATABASE_URL`
+`postgresql+psycopg://USER:PASSWORD@HOST:PORT/DATABASE`
+- `localhost` = this same computer.
+- `5432` = the **port** ("door") PostgreSQL listens on. FastAPI uses 8000.
+
+### What Docker is
+A **packaging** tool: runs programs in **containers** — isolated boxes with everything the program needs.
+Same setup on every machine; easy to throw away and recreate; used in deployment.
+Not a VM: containers share the host's OS kernel, so they're lightweight.
+
+| Term | Meaning | Analogy |
+|---|---|---|
+| Client | The `docker` command | Remote control |
+| Daemon / engine | Background service doing the work | The TV |
+| Image | Read-only template | A **class** / recipe |
+| Container | Running instance of an image | An **object** / cooked dish |
+| Docker Hub | Online library of images | App store |
+
+### Docker vs Render vs Kubernetes
+- **Docker** *packages* the app. **Render** *hosts* (runs) it. They work together.
+- **Vercel / Netlify** → mainly front ends. **Render / Railway / Fly.io** → back ends + managed PostgreSQL.
+- **Kubernetes** orchestrates many containers across many machines. Overkill for PocketLedger.
+
+### Troubleshooting Docker on Windows
+Docker Desktop runs its engine inside **WSL 2**. If `docker` returns `500 Internal Server Error`:
+1. Quit Docker Desktop (tray icon) → `wsl --shutdown` → reopen Docker Desktop.
+2. Still failing → Docker Desktop → Troubleshoot → Restart.
+Test with `docker run hello-world`.
+
+### NEXT STEP (start here tomorrow)
+Create `compose.yaml` in the project root (fill in the `???`):
+```yaml
+services:
+  db:
+    image: ???              # postgres, pinned to version 18
+    environment:
+      POSTGRES_USER: ???     # must match DATABASE_URL
+      POSTGRES_PASSWORD: ???
+      POSTGRES_DB: ???
+    ports:
+      - "???"                # "<laptop port>:<container port>"
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+volumes:
+  pgdata:
+```
+- YAML: indentation = structure, `key: value`, **spaces never tabs**.
+- `ports` opens a door from `localhost` into the isolated container.
+- `volumes` keeps the data when the container is deleted.
+
+Then run `docker compose up -d` and `docker compose ps`.
+
+**Q17 to think about:** `devpassword` will be in plain text in `compose.yaml`, which is committed.
+Why is that OK here, and why would it NOT be OK for the production database?
