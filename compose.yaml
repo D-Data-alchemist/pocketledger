@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: pocketledger
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: pocketledger
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+      
+volumes:
+  pgdata:
