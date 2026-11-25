@@ -3,5 +3,5 @@ from app.core.config import settings
 
 engine = create_engine(
     settings.database_url,
-    connect_args={"connect_timeout": 15},
+    connect_args={"connect_timeout": 5},
 )       

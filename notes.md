@@ -351,3 +351,84 @@ docker compose exec db psql -U pocketledger
 - `users`: id, email (unique), hashed_password, full_name, created_at
 - `wallets`: id, **user_id → users.id** (a **foreign key**, enforced by the DB), currency, created_at
 - No `balance` column on purpose — think about why before the ledger lessons.
+
+---
+
+## Lesson 6: Connecting from Python with SQLAlchemy
+
+### The layers
+```
+Your code ──▶ SQLAlchemy ──▶ psycopg (driver) ──▶ PostgreSQL
+```
+- **psycopg** = the driver that speaks PostgreSQL's network protocol (`+psycopg` in the URL).
+- **SQLAlchemy** = manages connections; later lets us describe tables as Python classes.
+
+### `app/core/database.py`
+```python
+from sqlalchemy import create_engine
+from app.core.config import settings
+
+engine = create_engine(
+    settings.database_url,                 # from config, never hard-coded
+    connect_args={"connect_timeout": 5},   # fail fast!
+)
+```
+- The **engine** = the app's single gateway to the database. Create it **once**.
+- It manages a **connection pool**: keeps connections open and lends them out (opening one is slow).
+- Creating the engine is **lazy** — it doesn't connect until first use.
+- `settings.database_url` → object**.**attribute (like `response.status_code`).
+- Why from config? **Security** (no password in code/Git) + **portability** (dev / test / prod URLs differ).
+- A function call whose result isn't stored or used is usually a bug or leftover.
+
+### Context manager: `with`
+```python
+with engine.connect() as connection:              # borrow a connection
+    result = connection.execute(text("SELECT 1")) # raw SQL must be wrapped in text()
+    print(result.scalar())                        # the single value → 1
+# connection returned AUTOMATICALLY here, even if an error happened
+```
+- Library analogy: the pool has a few copies of a book. Borrow → use → **return**.
+- Without `with`, an error before `close()` means the connection is never returned
+  → the pool runs out → the app freezes (**connection leak**).
+- `text()` = a deliberate "this is raw SQL" label (raw SQL strings are where SQL injection comes from).
+- `.scalar()` = get the single value out of a one-row, one-column result.
+- `SELECT 1` = the "are you there?" query.
+
+### Imports use module paths
+`app/core/database.py` → `from app.core.database import engine`
+Dots between folders, **never `.py`**.
+
+### `tests/test_database.py`
+```python
+from sqlalchemy import text
+from app.core.database import engine
+
+
+def test_database_connection():
+    with engine.connect() as connection:
+        result = connection.execute(text("SELECT 1"))
+        assert result.scalar() == 1
+```
+
+### Timeouts: fail fast
+- Without a timeout, a stopped database made pytest **hang for minutes**.
+- **Every network call needs a timeout.**
+- `localhost` has two addresses (`::1` IPv6, `127.0.0.1` IPv4) → each is tried → the timeout is effectively doubled.
+- Why fail fast?
+  - **User:** gets a clear error and can retry, instead of an endless spinner.
+  - **Server:** waiting requests tie up workers and pool connections → pile-up → the whole app freezes
+    (**cascading failure**).
+
+### Reading a long traceback
+1. Start at the **bottom**: the short summary (which test, error type, cause).
+2. Then the `E` lines (the details).
+3. Skim `.venv\Lib\site-packages\...` lines — library internals. Focus on lines in **your** files.
+- `OperationalError` = SQLAlchemy's "database unreachable/broken".
+
+### ⚠️ Tracebacks can leak secrets
+Our traceback printed `password=devpassword`. In production, tracebacks go to logs that many people read.
+Never let raw tracebacks with secrets reach production logs.
+
+### Our `/health` is lying
+It never touches the database, so it says "ok" even when the DB is down.
+Render would think the app is healthy while every real request fails. To fix soon.
