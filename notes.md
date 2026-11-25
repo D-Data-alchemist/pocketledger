@@ -249,7 +249,7 @@ When you add a setting, add it to **both**.
 
 ---
 
-## Lesson 5: PostgreSQL in Docker (in progress — continue here)
+## Lesson 5: PostgreSQL in Docker
 
 ### What PostgreSQL is
 A **database server**: a program that runs all the time and stores data safely in tables.
@@ -288,18 +288,17 @@ Docker Desktop runs its engine inside **WSL 2**. If `docker` returns `500 Intern
 2. Still failing → Docker Desktop → Troubleshoot → Restart.
 Test with `docker run hello-world`.
 
-### NEXT STEP (start here tomorrow)
-Create `compose.yaml` in the project root (fill in the `???`):
+### `compose.yaml`
 ```yaml
 services:
   db:
-    image: ???              # postgres, pinned to version 18
+    image: postgres:18
     environment:
-      POSTGRES_USER: ???     # must match DATABASE_URL
-      POSTGRES_PASSWORD: ???
-      POSTGRES_DB: ???
+      POSTGRES_USER: pocketledger
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: pocketledger
     ports:
-      - "???"                # "<laptop port>:<container port>"
+      - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql
 
@@ -307,10 +306,48 @@ volumes:
   pgdata:
 ```
 - YAML: indentation = structure, `key: value`, **spaces never tabs**.
-- `ports` opens a door from `localhost` into the isolated container.
-- `volumes` keeps the data when the container is deleted.
+- `image: name:tag` — the tag pins the version (like `requirements.txt`).
+- `ports: "laptop:container"` — opens a door from `localhost` into the isolated container.
+  `0.0.0.0:5432->5432/tcp` = all laptop interfaces, port 5432 → forwarded → container port 5432, over TCP.
+  Use `"127.0.0.1:5432:5432"` to allow only your own machine.
+- `volumes` — containers are disposable; a volume keeps the data.
+- ⚠️ PostgreSQL 18 stores data in `/var/lib/postgresql`; versions before 18 use `/var/lib/postgresql/data`.
+  Changing versions can silently change behaviour — read release notes.
 
-Then run `docker compose up -d` and `docker compose ps`.
+### Dev password in `compose.yaml`?
+OK locally: fake data, throwaway password everyone who clones needs.
+NOT OK in production: real data, and Git history is forever → production secrets go in the host's environment variables.
 
-**Q17 to think about:** `devpassword` will be in plain text in `compose.yaml`, which is committed.
-Why is that OK here, and why would it NOT be OK for the production database?
+### Compose commands
+```powershell
+docker compose up -d     # start (-d = detached / background)
+docker compose ps        # status
+docker compose down      # stop (data stays in the volume)
+docker compose exec db pg_isready -U pocketledger   # is the DB accepting connections?
+```
+- Run them **from the project folder** — "no configuration file provided" = wrong folder.
+- A slow/broken download (`unexpected EOF`) → just rerun; finished **layers** are kept.
+- `-alpine` images are about half the size (minimal Linux) — good for slow connections.
+
+### Terminal basics
+- `cd <path>` = change directory; `cd ..` = up one level; `pwd` = where am I?
+- Use the **VS Code terminal** (Ctrl + `): right folder, `(.venv)` active, no admin rights.
+- **Principle of least privilege**: give a program only the access it needs. Don't use Admin PowerShell.
+
+### psql — talking SQL directly
+```powershell
+docker compose exec db psql -U pocketledger
+```
+| Command | Does |
+|---|---|
+| `SELECT version();` | A SQL **query**. SQL statements end with `;` |
+| `\l` | List databases (`postgres`, `template0/1` are built-in) |
+| `\dt` | List tables |
+| `\q` | Quit |
+- `(END)` = you're in a **pager** → press `q`.
+- Results come back as rows and columns.
+
+### First tables (preview)
+- `users`: id, email (unique), hashed_password, full_name, created_at
+- `wallets`: id, **user_id → users.id** (a **foreign key**, enforced by the DB), currency, created_at
+- No `balance` column on purpose — think about why before the ledger lessons.
