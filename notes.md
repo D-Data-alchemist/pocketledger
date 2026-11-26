@@ -432,3 +432,112 @@ Never let raw tracebacks with secrets reach production logs.
 ### Our `/health` is lying
 It never touches the database, so it says "ok" even when the DB is down.
 Render would think the app is healthy while every real request fails. To fix soon.
+
+---
+
+## Lesson 7: Your first model — `User`
+
+### The ORM (Object-Relational Mapper)
+| Database | Python |
+|---|---|
+| table (`users`) | class (`User`) |
+| column (`email`) | attribute (`User.email`) |
+| row (one user) | object (`User(email=...)`) |
+
+### Constraints — rules the database enforces on every write
+| Constraint | Meaning |
+|---|---|
+| Primary key | Unique ID per row, never empty, auto-numbered by PostgreSQL |
+| `unique=True` | No two rows share the value |
+| NOT NULL | Value required |
+- The DB is the **last line of defence**: code has bugs, and many pieces of code write to it.
+- **Race condition (Q24):** two simultaneous sign-ups can both pass a Python "does it exist?" check
+  before either inserts. Only the DB's UNIQUE constraint stops the duplicate.
+
+### `app/models/base.py`
+```python
+from sqlalchemy.orm import DeclarativeBase
+
+
+class Base(DeclarativeBase):
+    pass
+```
+One shared parent; it keeps the **metadata** (list of all tables).
+
+### `app/models/user.py`
+```python
+from datetime import datetime
+
+from sqlalchemy import DateTime, String, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    full_name: Mapped[str] = mapped_column(String(100))
+    hashed_password: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+```
+Shape of a column: `name: Mapped[python type] = mapped_column(db type, rules)`
+- `Mapped[str]` → text, and **NOT NULL** (no `| None`). `Mapped[str | None]` would allow NULL.
+- `String(255)` → `VARCHAR(255)`: text with a **max length**. Protects against junk/huge input. Emails max out at 254.
+- `Mapped[str]` tells Python "text"; `String(255)` tells PostgreSQL "text, max 255".
+- `hashed_password` → **never store real passwords**. A hash is a one-way scramble; at login, hash the input and compare.
+- `DateTime(timezone=True)` → `timestamp with time zone`. Avoids timezone confusion (classic financial bug).
+- `server_default=func.now()` → PostgreSQL fills in the time itself.
+- Class name singular (`User`), table name plural lowercase (`users`).
+
+### Python gotchas from this lesson
+- **Indentation decides what belongs to the class.** An unindented line silently isn't part of it.
+- Import order: **standard library** → **third-party** → **your project**, blank line between groups.
+- Preview SQL: `python -c "from sqlalchemy.schema import CreateTable; from app.models.user import User; print(CreateTable(User.__table__))"`
+
+---
+
+## Lesson 8: Alembic migrations
+
+### Concept
+A **migration** = a small numbered script describing **one schema change**, with `upgrade()` and `downgrade()`.
+Committed to Git → every database can be brought to the same structure. "Git for your database structure."
+
+### Setup
+```powershell
+alembic init migrations
+```
+In `migrations/env.py`:
+```python
+from app.core.config import settings
+from app.models.base import Base
+from app.models.user import User  # noqa: F401   ← importing registers the model
+
+config = context.config
+config.set_main_option("sqlalchemy.url", settings.database_url)   # URL from .env, never alembic.ini
+
+target_metadata = Base.metadata   # "here are my tables"
+```
+- Every new model must be imported in `env.py`, or autogenerate won't see it.
+
+### Workflow
+```powershell
+alembic revision --autogenerate -m "describe the change"   # write a migration by comparing models ↔ DB
+# READ the generated file! ("please adjust!")
+alembic upgrade head                                       # apply all new migrations
+alembic downgrade -1                                       # undo the last one
+```
+- ⚠️ Autogenerate can be wrong — e.g. a renamed column looks like drop + add = **data loss**. Always review.
+
+### `alembic_version`
+A one-row table storing the ID of the newest migration this DB has run.
+Alembic compares it with the files and runs only newer ones. Running `upgrade head` twice is safe.
+
+### What PostgreSQL made of our model (`\d users`)
+- `id` → `nextval('users_id_seq')` — a **sequence** (counter) for auto-numbering.
+- `created_at` → `timestamp with time zone`, default `now()`.
+- `users_email_key` → the UNIQUE constraint.
