@@ -541,3 +541,62 @@ Alembic compares it with the files and runs only newer ones. Running `upgrade he
 - `id` → `nextval('users_id_seq')` — a **sequence** (counter) for auto-numbering.
 - `created_at` → `timestamp with time zone`, default `now()`.
 - `users_email_key` → the UNIQUE constraint.
+
+---
+
+## Lesson 9: Test database, sessions and fixtures
+
+### Session & transactions
+```python
+session.add(user)    # stage it — nothing written yet
+session.commit()     # write permanently
+session.rollback()   # throw away everything since the last commit
+```
+- A **transaction** = a group of changes that is **all-or-nothing**.
+- Transfers later: "debit A + credit B" in ONE transaction → money is never half-moved.
+
+### Why a separate test database (`pocketledger_test`)
+Tests would fill dev with junk, leftover data causes random results, and a wrong URL could wipe real data.
+```powershell
+docker compose exec db psql -U pocketledger -c "CREATE DATABASE pocketledger_test;"
+```
+Setting: `test_database_url: str` in config + `TEST_DATABASE_URL=` in `.env` and `.env.example`.
+
+### pytest fixtures (`tests/conftest.py`, loaded automatically)
+```python
+@pytest.fixture
+def db_session():
+    ...setup...
+    yield session      # hand to the test, pause
+    ...cleanup...      # runs after the test, even if it failed
+
+def test_x(db_session):   # ask for a fixture by naming it as a parameter
+```
+- `scope="session"` → once per test **run** (e.g. `create_all` / `drop_all` tables).
+- `autouse=True` → runs automatically. Downside: if it breaks, **every** test errors.
+- `Base.metadata.create_all(engine)` builds tables from models (tests only; prod uses Alembic).
+
+### The rollback trick (Q27)
+Each test runs inside a transaction that is **rolled back** afterwards
+(`join_transaction_mode="create_savepoint"` lets the test call `commit()` safely).
+→ Every test starts with an empty DB, so inserting `ada@example.com` in every test never clashes.
+**Every test starts from a clean, known state.**
+
+### `tests/test_user_model.py`
+```python
+def test_create_user(db_session):
+    user = User(email="ada@example.com", full_name="Ada Lovelace", hashed_password="fakehash")
+    db_session.add(user)
+    db_session.commit()
+    assert user.id is not None          # the DB assigned an id → it was saved
+
+
+def test_create_user_duplicate_email(db_session):
+    ...add + commit first Ada...
+    db_session.add(second_ada)
+    with pytest.raises(IntegrityError):  # this block MUST raise, or the test fails
+        db_session.commit()
+```
+- `IntegrityError` = the DB **refused** a write that breaks a constraint.
+- Compare with None using `is` / `is not`, not `==`.
+- File names must be `test_*.py` — `tests_user_model.py` is silently skipped!
