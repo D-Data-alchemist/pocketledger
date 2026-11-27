@@ -1,7 +1,23 @@
+from collections.abc import Iterator
+
 from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, sessionmaker
+
 from app.core.config import settings
 
 engine = create_engine(
     settings.database_url,
     connect_args={"connect_timeout": 5},
-)       
+    pool_pre_ping=True,
+)
+
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency: one session per request, always closed afterwards."""
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()

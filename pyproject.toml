@@ -1,0 +1,13 @@
+[project]
+name = "pocketledger"
+version = "1.0.0"
+description = "A simulated wallet and transaction API with a double-entry ledger."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = [
+    # Third-party notice from Starlette's TestClient; not our code.
+    "ignore::DeprecationWarning:fastapi.testclient",
+    "ignore:Using `httpx` with `starlette.testclient`",
+]
