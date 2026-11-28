@@ -7,7 +7,6 @@ services:
     name: pocketledger-api
     runtime: docker
     plan: free
-    region: ohio # same region as the Neon database (AWS us-east-2) for low latency
     healthCheckPath: /health
     autoDeploy: true
     envVars:
