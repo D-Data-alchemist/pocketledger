@@ -1,11 +1,7 @@
-# Render Blueprint: creates the PostgreSQL database and the API in one step.
-# Dashboard → New → Blueprint → select this repository.
-databases:
-  - name: pocketledger-db
-    plan: free
-    databaseName: pocketledger
-    user: pocketledger
-
+# Render Blueprint for the API.
+# The PostgreSQL database is hosted separately (e.g. Neon's free tier), because a
+# Render account can only have one free database. Render asks for DATABASE_URL
+# when the Blueprint is applied; paste the connection string there.
 services:
   - type: web
     name: pocketledger-api
@@ -15,8 +11,6 @@ services:
     autoDeploy: true
     envVars:
       - key: DATABASE_URL
-        fromDatabase:
-          name: pocketledger-db
-          property: connectionString
+        sync: false # entered in the Render dashboard, never stored in Git
       - key: SECRET_KEY
-        generateValue: true # Render creates a strong random secret; it never touches Git
+        generateValue: true # Render creates a strong random secret
