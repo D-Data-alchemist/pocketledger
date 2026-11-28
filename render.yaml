@@ -1,0 +1,22 @@
+# Render Blueprint: creates the PostgreSQL database and the API in one step.
+# Dashboard → New → Blueprint → select this repository.
+databases:
+  - name: pocketledger-db
+    plan: free
+    databaseName: pocketledger
+    user: pocketledger
+
+services:
+  - type: web
+    name: pocketledger-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: pocketledger-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true # Render creates a strong random secret; it never touches Git
